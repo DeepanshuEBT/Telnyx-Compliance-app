@@ -74,6 +74,12 @@ export interface PageMeta {
   total_results?: number;
   page_number?: number;
   page_size?: number;
+  /**
+   * The number that stops this account buying another, or null when they can.
+   * Comes from the same check the order endpoint enforces, so the button and
+   * the backend cannot disagree.
+   */
+  existing_number?: string | null;
 }
 
 export interface TelnyxAddress {
@@ -120,7 +126,8 @@ export interface AvailableNumber {
 }
 
 export interface PhoneNumber {
-  id: string;
+  /** Null while Boxly is holding the number but Telnyx has not provisioned it. */
+  id: string | null;
   phone_number: string;
   status?: string;
   phone_number_type?: PhoneNumberType;
@@ -135,6 +142,7 @@ export interface PhoneNumber {
     known: boolean;
     verification_status: string | null;
     verified: boolean;
+    failed: boolean;
     cca_code: string | null;
     connected: boolean;
     plan_name: string | null;

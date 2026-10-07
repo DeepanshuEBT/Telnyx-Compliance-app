@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../api';
 import { getSmsPlansQueryOptions } from '../queries/query-options/smsPlans';
 import { useSubOrganizationId } from '../queries/useSubOrganizationId';
@@ -20,6 +20,10 @@ export function ChoosePlan({ number, onCancel, onConnected }: Props) {
   const subOrgId = useSubOrganizationId();
   const plansQuery = useQuery(getSmsPlansQueryOptions(subOrgId, countryCode));
 
+  // Synchronous, so two presses in the same frame cannot both connect the
+  // channel and grant the plan allowance twice.
+  const connectInFlight = useRef(false);
+
   const connectChannel = useMutation({
     mutationFn: (planName: string) =>
       api.connectSmsChannel({
@@ -28,6 +32,9 @@ export function ChoosePlan({ number, onCancel, onConnected }: Props) {
       }),
     onSuccess: () => onConnected(),
     onError: (err) => setConnectError((err as Error).message),
+    onSettled: () => {
+      connectInFlight.current = false;
+    },
   });
 
   const catalogue = plansQuery.data ?? null;
@@ -37,7 +44,8 @@ export function ChoosePlan({ number, onCancel, onConnected }: Props) {
     connectError ?? (plansQuery.error as Error | null)?.message ?? null;
 
   function handleConfirm() {
-    if (chosenPlanName === null) return;
+    if (chosenPlanName === null || connectInFlight.current) return;
+    connectInFlight.current = true;
     setConnectError(null);
     connectChannel.mutate(chosenPlanName);
   }

@@ -1,5 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../../api';
+import type { PhoneNumber } from '../../types';
+
+export interface PhoneNumbersResult {
+  numbers: PhoneNumber[];
+  /** The number that blocks buying another, or null when they can buy. */
+  existingNumber: string | null;
+}
 
 export const phoneNumbersQueryKey = (subOrgId: string) =>
   ['phone-numbers', subOrgId] as const;
@@ -21,7 +28,11 @@ export const availableNumbersQueryKey = (
 export const getPhoneNumbersQueryOptions = (subOrgId: string) =>
   queryOptions({
     queryKey: phoneNumbersQueryKey(subOrgId),
-    queryFn: () => api.listPhoneNumbers().then((response) => response.data),
+    queryFn: (): Promise<PhoneNumbersResult> =>
+      api.listPhoneNumbers().then((response) => ({
+        numbers: response.data,
+        existingNumber: response.meta?.existing_number ?? null,
+      })),
   });
 
 export const getNumberOrdersQueryOptions = (subOrgId: string) =>

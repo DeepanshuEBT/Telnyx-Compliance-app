@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, GROUP_STATUS_LABELS } from '../api';
 import { SEARCH_BY } from '../constants';
 import {
@@ -43,6 +43,7 @@ export function BuyNumber({ onOrdered }: Props) {
   const [groupTouched, setGroupTouched] = useState(false);
 
   const [pending, setPending] = useState<AvailableNumber | null>(null);
+  const orderInFlight = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -95,6 +96,9 @@ export function BuyNumber({ onOrdered }: Props) {
     onError: (err) => {
       setActionError((err as Error).message);
       setPending(null);
+    },
+    onSettled: () => {
+      orderInFlight.current = false;
     },
   });
 
@@ -158,7 +162,8 @@ export function BuyNumber({ onOrdered }: Props) {
   }
 
   function handleConfirmedOrder() {
-    if (!pending) return;
+    if (!pending || orderInFlight.current) return;
+    orderInFlight.current = true;
     setActionError(null);
     setNotice(null);
     createOrder.mutate(pending);

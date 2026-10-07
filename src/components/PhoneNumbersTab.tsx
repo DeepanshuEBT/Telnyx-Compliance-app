@@ -7,6 +7,7 @@ import {
   getPhoneNumbersQueryOptions,
   numberOrdersQueryKey,
   phoneNumbersQueryKey,
+  type PhoneNumbersResult,
 } from '../queries/query-options/phoneNumbers';
 import { useSubOrganizationId } from '../queries/useSubOrganizationId';
 import type { PhoneNumber } from '../types';
@@ -63,15 +64,23 @@ export function PhoneNumbersTab() {
       setReleaseError(null);
       // Drop the row from the cache rather than refetching, which is what the
       // component did before and keeps the table from flashing.
-      queryClient.setQueryData<PhoneNumber[]>(
+      queryClient.setQueryData<PhoneNumbersResult>(
         phoneNumbersQueryKey(subOrgId),
-        (current) => (current ?? []).filter((item) => item.id !== numberId),
+        (current) =>
+          current
+            ? {
+                numbers: current.numbers.filter((item) => item.id !== numberId),
+                // Releasing the only number frees the account to buy again.
+                existingNumber: null,
+              }
+            : current,
       );
     },
     onError: (err) => setReleaseError((err as Error).message),
   });
 
-  const numbers = numbersQuery.data ?? [];
+  const numbers = numbersQuery.data?.numbers ?? [];
+  const existingNumber = numbersQuery.data?.existingNumber ?? null;
   const orders = ordersQuery.data ?? [];
   const loading = numbersQuery.isPending || ordersQuery.isPending;
   const releasing = releaseNumber.isPending ? releaseNumber.variables : null;
@@ -89,23 +98,28 @@ export function PhoneNumbersTab() {
 
   // Replace rather than push: the buy screen they are being moved off is not
   // somewhere the back button should return them to.
-  const numberCount = numbers.length;
   useEffect(() => {
-    if (numberCount > 0 && section === 'buy') {
+    if (existingNumber && section === 'buy') {
       navigate(SECTION_PATHS.mine, { replace: true });
     }
-  }, [numberCount, section, navigate]);
+  }, [existingNumber, section, navigate]);
 
   const readyForPlan = numbers.filter(
     (number) => number.boxly?.verified && !number.boxly?.connected,
   );
   const alreadyConnected = numbers.some((number) => number.boxly?.connected);
-  // One SMS channel per account means one number, so buying is offered only
-  // while they have none. Hidden until the list has loaded, otherwise the tab
-  // appears and then vanishes. The backend refuses a second one either way.
-  const canBuy = !loading && numbers.length === 0;
+  // One SMS channel per account means one number. Gated on the backend's own
+  // answer rather than on how many numbers Telnyx lists, because a pending order
+  // has no Telnyx number yet and a failed one never will, and those two cases
+  // need opposite answers. Hidden until loaded, otherwise the tab appears and
+  // then vanishes.
+  const canBuy = !loading && !existingNumber;
 
   function handleRelease(number: PhoneNumber) {
+    // Telnyx has nothing to release until it has provisioned the number, and
+    // the button is hidden in that state anyway.
+    if (number.id === null) return;
+
     const confirmed = window.confirm(
       `Release ${number.phone_number}? This gives the number up permanently and it cannot be recovered.`,
     );
@@ -227,6 +241,12 @@ export function PhoneNumbersTab() {
                         <span>
                           {(number.boxly.sms_count ?? 0).toLocaleString()} texts
                           <div className="hint">connected</div>
+                        </span>
+                      ) : number.id === null ? (
+                        <span className="badge badge--warning">
+                          {number.boxly?.failed
+                            ? 'Verification failed'
+                            : 'Being set up'}
                         </span>
                       ) : number.boxly?.verified ? (
                         <button
