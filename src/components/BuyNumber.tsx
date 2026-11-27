@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
-import { api, GROUP_STATUS_LABELS } from '../api';
+import { useRef, useState } from 'react';
+import { api } from '../api';
 import { SEARCH_BY } from '../constants';
 import {
   DEFAULT_CRITERIA,
@@ -15,17 +15,35 @@ import {
 import { getRequirementGroupsQueryOptions } from '../queries/query-options/requirementGroups';
 import { useSubOrganizationId } from '../queries/useSubOrganizationId';
 import type { AvailableNumber } from '../types';
-import { formatCost, formatRateCenter, formatRegion } from '../format';
+import {
+  EMPTY_VALUE,
+  formatCost,
+  formatRateCenter,
+  formatRegion,
+} from '../format';
+import { resolvePaperwork, type Paperwork } from '../paperwork';
 import { ConfirmPurchase } from './ConfirmPurchase';
 
 interface Props {
-  onOrdered: () => void;
+  onOrdered: (phoneNumber: string) => void;
+}
+
+interface Search {
+  nonce: number;
+  params: Record<string, unknown>;
+  label: string;
+  /** The form can move off this country while its results are still listed. */
+  countryCode: string;
+}
+
+interface OrderVariables {
+  number: AvailableNumber;
+  countryCode: string;
+  requirementGroupId: string | null;
 }
 
 export function BuyNumber({ onOrdered }: Props) {
   const [criteria, setCriteria] = useState<SearchCriteria>(DEFAULT_CRITERIA);
-  const countryCode = criteria.country_code;
-  const phoneNumberType = criteria.phone_number_type;
 
   const queryClient = useQueryClient();
   const subOrgId = useSubOrganizationId();
@@ -33,25 +51,15 @@ export function BuyNumber({ onOrdered }: Props) {
   // A search is an action, not a subscription, so each press gets its own key.
   // That makes repeating a search really re-run it, and means a slow response
   // can never land over the results of a later search.
-  const [search, setSearch] = useState<{
-    nonce: number;
-    params: Record<string, unknown>;
-    label: string;
-  } | null>(null);
-
-  const [chosenGroupId, setChosenGroupId] = useState('');
-  const [groupTouched, setGroupTouched] = useState(false);
+  const [search, setSearch] = useState<Search | null>(null);
 
   const [pending, setPending] = useState<AvailableNumber | null>(null);
   const orderInFlight = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   // Never claim the customer has no paperwork just because the call failed or
   // has not come back yet -- that is how an approved group goes unattached.
   const groupsQuery = useQuery(getRequirementGroupsQueryOptions(subOrgId));
-  const groups = groupsQuery.data ?? [];
-  const groupsLoading = groupsQuery.isPending;
   const groupsError = (groupsQuery.error as Error | null)?.message ?? null;
 
   const searchQuery = useQuery(
@@ -70,16 +78,13 @@ export function BuyNumber({ onOrdered }: Props) {
   const searching = Boolean(search) && searchQuery.isPending;
 
   const createOrder = useMutation({
-    mutationFn: (number: AvailableNumber) =>
+    mutationFn: ({ number, countryCode, requirementGroupId }: OrderVariables) =>
       api.createNumberOrder({
         phone_number: number.phone_number,
         country_code: countryCode,
-        requirement_group_id: chosenGroupId || undefined,
+        requirement_group_id: requirementGroupId ?? undefined,
       }),
-    onSuccess: (_response, number) => {
-      setNotice(
-        `${number.phone_number} is yours. Track the order under Orders, and it will show under My numbers once Telnyx completes it.`,
-      );
+    onSuccess: (_response, { number }) => {
       // Take the bought number off the list that is on screen, as before.
       if (search) {
         queryClient.setQueryData<AvailableNumber[]>(
@@ -91,7 +96,7 @@ export function BuyNumber({ onOrdered }: Props) {
         );
       }
       setPending(null);
-      onOrdered();
+      onOrdered(number.phone_number);
     },
     onError: (err) => {
       setActionError((err as Error).message);
@@ -102,42 +107,22 @@ export function BuyNumber({ onOrdered }: Props) {
     },
   });
 
-  const ordering = createOrder.isPending
-    ? (createOrder.variables?.phone_number ?? null)
-    : null;
+  const ordering = createOrder.isPending;
   const error =
     actionError ?? (searchQuery.error as Error | null)?.message ?? null;
 
-  // Only an approved group for this exact country and number type can be
-  // attached to an order, so offering anything else would just fail at Telnyx.
-  const matchingGroups = groups.filter(
-    (group) =>
-      group.country_code === countryCode &&
-      group.phone_number_type === phoneNumberType,
-  );
-  const usableGroups = matchingGroups.filter(
-    (group) => group.status === 'approved',
-  );
-  // Not attachable, but worth telling the customer about: buying now means the
-  // order sits waiting on paperwork they have already started.
-  const pendingGroup = matchingGroups.find(
-    (group) => group.status === 'pending-approval',
-  );
-  const declinedGroup = matchingGroups.find(
-    (group) => group.status === 'declined',
-  );
-
-  // Attach approved paperwork by default. Leaving this to the customer means a
-  // group they got approved quietly goes unused and the order is held anyway.
-  useEffect(() => {
-    const stillValid = usableGroups.some((group) => group.id === chosenGroupId);
-    if (!stillValid) {
-      setChosenGroupId(usableGroups[0]?.id ?? '');
-      setGroupTouched(false);
-    } else if (!groupTouched && !chosenGroupId && usableGroups.length) {
-      setChosenGroupId(usableGroups[0].id);
-    }
-  }, [usableGroups, chosenGroupId, groupTouched]);
+  function paperworkFor(
+    number: AvailableNumber,
+    countryCode: string,
+  ): Paperwork {
+    if (groupsQuery.isPending) return { state: 'loading' };
+    if (groupsError) return { state: 'unknown', error: groupsError };
+    return resolvePaperwork(
+      groupsQuery.data ?? [],
+      countryCode,
+      number.phone_number_type,
+    );
+  }
 
   function describeSearch(): string {
     const where = criteria.searchValue
@@ -152,21 +137,24 @@ export function BuyNumber({ onOrdered }: Props) {
 
   function handleSearch() {
     setActionError(null);
-    setNotice(null);
     const label = describeSearch();
     setSearch((current) => ({
       nonce: (current?.nonce ?? 0) + 1,
       params: toQuery(criteria),
       label,
+      countryCode: criteria.country_code,
     }));
   }
 
-  function handleConfirmedOrder() {
-    if (!pending || orderInFlight.current) return;
+  function handleConfirmedOrder(requirementGroupId: string | null) {
+    if (!pending || !search || orderInFlight.current) return;
     orderInFlight.current = true;
     setActionError(null);
-    setNotice(null);
-    createOrder.mutate(pending);
+    createOrder.mutate({
+      number: pending,
+      countryCode: search.countryCode,
+      requirementGroupId,
+    });
   }
 
   return (
@@ -178,70 +166,7 @@ export function BuyNumber({ onOrdered }: Props) {
         onSearch={handleSearch}
       />
 
-      {results !== null && results.length > 0 && (
-        <div className="card">
-          <div className="card__body">
-            <div className="field field--grow">
-              <label className="label" htmlFor="buy-group">
-                Requirement group
-              </label>
-              <select
-                id="buy-group"
-                className="select"
-                value={chosenGroupId}
-                onChange={(event) => {
-                  setGroupTouched(true);
-                  setChosenGroupId(event.target.value);
-                }}
-              >
-                <option value="">Do not attach any</option>
-                {matchingGroups.map((group) => {
-                  const approved = group.status === 'approved';
-                  return (
-                    <option
-                      key={group.id}
-                      value={group.id}
-                      disabled={!approved}
-                      title={
-                        approved
-                          ? 'Approved, so it can be attached to this order'
-                          : 'Only approved requirement groups can be selected'
-                      }
-                    >
-                      {group.id.slice(0, 8)} ·{' '}
-                      {approved
-                        ? 'approved'
-                        : `${GROUP_STATUS_LABELS[group.status] ?? group.status} — cannot be selected`}
-                    </option>
-                  );
-                })}
-              </select>
-              <span className="hint">
-                {groupsLoading
-                  ? 'Checking your requirement groups…'
-                  : groupsError
-                    ? `Could not load your requirement groups: ${groupsError}`
-                    : chosenGroupId
-                      ? 'Your approved paperwork is attached, so this order will not be held for review.'
-                      : pendingGroup
-                        ? `Your ${countryCode} ${phoneNumberType} paperwork is still being reviewed by Telnyx. Buying now means the order waits until it is approved.`
-                        : declinedGroup
-                          ? `Your ${countryCode} ${phoneNumberType} paperwork was not accepted. Fix it under Requirement groups before buying.`
-                          : `No requirement group for ${countryCode} ${phoneNumberType} yet. Countries with regulatory requirements will hold the order until the paperwork is done.`}
-              </span>
-              {matchingGroups.length > usableGroups.length && (
-                <span className="hint">
-                  Groups that are not approved yet are listed but cannot be
-                  picked.
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {error && <div className="banner banner--danger">{error}</div>}
-      {notice && <div className="banner banner--success">{notice}</div>}
 
       {searching && (
         <div className="card">
@@ -290,12 +215,13 @@ export function BuyNumber({ onOrdered }: Props) {
                     <td>
                       <span className="type-pill">
                         {(number.phone_number_type ?? '').replace('_', ' ') ||
-                          '—'}
+                          EMPTY_VALUE}
                       </span>
                     </td>
                     <td>
                       {formatRegion(number.region_information)}
-                      {formatRateCenter(number.region_information) !== '—' && (
+                      {formatRateCenter(number.region_information) !==
+                        EMPTY_VALUE && (
                         <div className="hint">
                           {formatRateCenter(number.region_information)}
                         </div>
@@ -325,7 +251,7 @@ export function BuyNumber({ onOrdered }: Props) {
                     <td style={{ textAlign: 'right' }}>
                       <button
                         className="btn btn--primary btn--sm"
-                        disabled={ordering !== null}
+                        disabled={ordering}
                         onClick={() => setPending(number)}
                       >
                         Buy
@@ -339,23 +265,12 @@ export function BuyNumber({ onOrdered }: Props) {
         </div>
       )}
 
-      {pending && (
+      {pending && search && (
         <ConfirmPurchase
           number={pending}
-          countryCode={countryCode}
-          requirementGroup={
-            usableGroups.find((group) => group.id === chosenGroupId) ?? null
-          }
-          paperworkState={
-            chosenGroupId
-              ? 'attached'
-              : pendingGroup
-                ? 'in-review'
-                : declinedGroup
-                  ? 'declined'
-                  : 'none'
-          }
-          busy={ordering !== null}
+          countryCode={search.countryCode}
+          paperwork={paperworkFor(pending, search.countryCode)}
+          busy={ordering}
           onCancel={() => setPending(null)}
           onConfirm={handleConfirmedOrder}
         />

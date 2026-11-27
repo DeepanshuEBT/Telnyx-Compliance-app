@@ -29,7 +29,7 @@ export function RequirementGroupsTab() {
       }),
     onSuccess: (response) => {
       const notice = response.reused
-        ? `You already have a ${countryCode} ${phoneNumberType} group, so we have opened that one rather than starting a second.`
+        ? `You already have a ${response.data.country_code} ${response.data.phone_number_type} group, so we have opened that one rather than starting a second.`
         : undefined;
       navigate(`/groups/${response.data.id}`, { state: { notice } });
     },

@@ -234,6 +234,14 @@ export function GroupDetail({ groupId, onBack }: Props) {
               Approved. We can order the number against this group.
             </div>
           )}
+          {(group.status === 'expired' ||
+            group.status === 'no-longer-eligible') && (
+            <div className="banner banner--danger">
+              Telnyx no longer accepts this group, so it cannot be changed.
+              Start a new {group.country_code} {group.phone_number_type} group
+              under Requirement groups.
+            </div>
+          )}
           {notice && <div className="banner banner--info">{notice}</div>}
           {error && <div className="banner banner--danger">{error}</div>}
 

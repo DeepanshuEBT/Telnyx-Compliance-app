@@ -66,7 +66,10 @@ interface Props {
   onSearch: () => void;
 }
 
-const TOGGLES: { key: keyof SearchCriteria; label: string; hint: string }[] = [
+type ToggleKey =
+  'best_effort' | 'quickship' | 'reservable' | 'exclude_held_numbers';
+
+const TOGGLES: { key: ToggleKey; label: string; hint: string }[] = [
   {
     key: 'best_effort',
     label: 'Best effort',
@@ -308,10 +311,8 @@ export function NumberSearchForm({
                 <label className="toggle" key={toggle.key}>
                   <input
                     type="checkbox"
-                    checked={Boolean(criteria[toggle.key])}
-                    onChange={(event) =>
-                      set(toggle.key, event.target.checked as never)
-                    }
+                    checked={criteria[toggle.key]}
+                    onChange={(event) => set(toggle.key, event.target.checked)}
                   />
                   <span>
                     <span className="toggle__label">{toggle.label}</span>

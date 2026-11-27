@@ -1,29 +1,29 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { costAmount, formatCost } from '../format';
-import type { AvailableNumber, RequirementGroup } from '../types';
-
-type PaperworkState = 'attached' | 'in-review' | 'declined' | 'none';
+import type { Paperwork } from '../paperwork';
+import type { AvailableNumber } from '../types';
 
 interface Props {
   number: AvailableNumber;
-  requirementGroup: RequirementGroup | null;
-  paperworkState: PaperworkState;
+  paperwork: Paperwork;
   countryCode: string;
   busy: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (requirementGroupId: string | null) => void;
 }
 
 export function ConfirmPurchase({
   number,
-  requirementGroup,
-  paperworkState,
+  paperwork,
   countryCode,
   busy,
   onCancel,
   onConfirm,
 }: Props) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Approved paperwork is attached unless the customer opts out, otherwise a
+  // group they got approved quietly goes unused and the order is held anyway.
+  const [attachApproved, setAttachApproved] = useState(true);
 
   useEffect(() => {
     cancelRef.current?.focus();
@@ -43,6 +43,12 @@ export function ConfirmPurchase({
     String(costAmount(cost.upfront_cost) + costAmount(cost.monthly_cost)),
     currency,
   );
+
+  const attachedGroup =
+    paperwork.state === 'approved' && attachApproved ? paperwork.group : null;
+  const nothingAttached =
+    paperwork.state === 'none' ||
+    (paperwork.state === 'approved' && !attachApproved);
 
   return (
     <div
@@ -99,10 +105,25 @@ export function ConfirmPurchase({
             <div className="summary__row">
               <dt>Paperwork</dt>
               <dd>
-                {requirementGroup ? (
-                  <span className="mono">
-                    {requirementGroup.id.slice(0, 8)} (approved)
-                  </span>
+                {paperwork.state === 'loading' ? (
+                  'Checking your requirement groups…'
+                ) : paperwork.state === 'unknown' ? (
+                  `Could not load your requirement groups: ${paperwork.error}`
+                ) : paperwork.state === 'approved' ? (
+                  <select
+                    className="select"
+                    aria-label="Requirement group"
+                    value={attachApproved ? paperwork.group.id : ''}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setAttachApproved(event.target.value !== '')
+                    }
+                  >
+                    <option value={paperwork.group.id}>
+                      {paperwork.group.id.slice(0, 8)} (approved)
+                    </option>
+                    <option value="">Do not attach any</option>
+                  </select>
                 ) : (
                   'None attached'
                 )}
@@ -115,7 +136,7 @@ export function ConfirmPurchase({
             release the number. Releasing it gives the number up permanently.
           </div>
 
-          {paperworkState === 'in-review' && (
+          {paperwork.state === 'in-review' && (
             <div
               className="banner banner--warning"
               style={{ marginTop: 12, marginBottom: 0 }}
@@ -126,7 +147,7 @@ export function ConfirmPurchase({
             </div>
           )}
 
-          {paperworkState === 'declined' && (
+          {paperwork.state === 'declined' && (
             <div
               className="banner banner--danger"
               style={{ marginTop: 12, marginBottom: 0 }}
@@ -137,7 +158,7 @@ export function ConfirmPurchase({
             </div>
           )}
 
-          {paperworkState === 'none' && (
+          {nothingAttached && (
             <div
               className="banner banner--info"
               style={{ marginTop: 12, marginBottom: 0 }}
@@ -160,8 +181,8 @@ export function ConfirmPurchase({
           </button>
           <button
             className="btn btn--primary"
-            onClick={onConfirm}
-            disabled={busy}
+            onClick={() => onConfirm(attachedGroup?.id ?? null)}
+            disabled={busy || paperwork.state === 'loading'}
           >
             {busy ? 'Buying…' : `Buy this number · ${dueNow} now`}
           </button>

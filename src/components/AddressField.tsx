@@ -56,10 +56,9 @@ export function AddressField({
   });
   const [error, setError] = useState<string | null>(null);
 
-  // A failed list leaves the picker empty and silent, as before: the customer
-  // can still add an address, which is the way out of an empty list anyway.
   const addressesQuery = useQuery(getAddressesQueryOptions(subOrgId));
   const addresses = addressesQuery.data ?? [];
+  const listError = (addressesQuery.error as Error | null)?.message ?? null;
 
   const createAddress = useMutation({
     mutationFn: (payload: AddressPayload) => api.createAddress(payload),
@@ -98,6 +97,15 @@ export function AddressField({
           onChange={(event) => onChange(event.target.value)}
         >
           <option value="">Select an address…</option>
+          {/* Keeps a saved answer visible while the list is loading, has
+              failed, or no longer includes it. */}
+          {value && !selected && (
+            <option value={value}>
+              {addressesQuery.isPending
+                ? 'Loading your saved address…'
+                : `Saved address ${value.slice(0, 8)}`}
+            </option>
+          )}
           {addresses.map((address) => (
             <option key={address.id} value={address.id}>
               {summariseAddress(address)}
@@ -113,7 +121,12 @@ export function AddressField({
         </button>
       </div>
 
-      {selected && <span className="hint mono">Address ID: {selected.id}</span>}
+      {value && <span className="hint mono">Address ID: {value}</span>}
+      {listError && (
+        <span className="req__error">
+          Could not load your saved addresses: {listError}
+        </span>
+      )}
 
       {showForm && (
         <div className="address-form">

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { EMPTY_VALUE } from '../format';
 import {
   getNumberOrdersQueryOptions,
   getPhoneNumbersQueryOptions,
@@ -54,6 +55,9 @@ export function PhoneNumbersTab() {
     null,
   );
   const [justConnected, setJustConnected] = useState<string | null>(null);
+  // Held here, not in BuyNumber: an order makes the account ineligible to buy,
+  // which moves them off the buy screen and would unmount the confirmation.
+  const [justOrdered, setJustOrdered] = useState<string | null>(null);
 
   const numbersQuery = useQuery(getPhoneNumbersQueryOptions(subOrgId));
   const ordersQuery = useQuery(getNumberOrdersQueryOptions(subOrgId));
@@ -62,6 +66,7 @@ export function PhoneNumbersTab() {
     mutationFn: (numberId: string) => api.releasePhoneNumber(numberId),
     onSuccess: (_response, numberId) => {
       setReleaseError(null);
+      setJustOrdered(null);
       // Drop the row from the cache rather than refetching, which is what the
       // component did before and keeps the table from flashing.
       queryClient.setQueryData<PhoneNumbersResult>(
@@ -117,7 +122,7 @@ export function PhoneNumbersTab() {
 
   function handleRelease(number: PhoneNumber) {
     // Telnyx has nothing to release until it has provisioned the number, and
-    // the button is hidden in that state anyway.
+    // the button is disabled in that state anyway.
     if (number.id === null) return;
 
     const confirmed = window.confirm(
@@ -160,6 +165,12 @@ export function PhoneNumbersTab() {
 
       {error && <div className="banner banner--danger">{error}</div>}
 
+      {justOrdered && (
+        <div className="banner banner--success">
+          {justOrdered} is yours. Track the order under Orders.
+        </div>
+      )}
+
       {justConnected && (
         <div className="banner banner--success">
           {justConnected} is connected. You can start texting from Boxly now.
@@ -182,13 +193,19 @@ export function PhoneNumbersTab() {
           number={choosingPlanFor}
           onCancel={() => setChoosingPlanFor(null)}
           onConnected={() => {
+            setJustOrdered(null);
             setJustConnected(choosingPlanFor.phone_number);
             setChoosingPlanFor(null);
             reload();
           }}
         />
       ) : section === 'buy' ? (
-        <BuyNumber onOrdered={reload} />
+        <BuyNumber
+          onOrdered={(phoneNumber) => {
+            setJustOrdered(phoneNumber);
+            reload();
+          }}
+        />
       ) : loading ? (
         <div className="card">
           <div className="state">Loading…</div>
@@ -224,7 +241,7 @@ export function PhoneNumbersTab() {
               </thead>
               <tbody>
                 {numbers.map((number) => (
-                  <tr key={number.id}>
+                  <tr key={number.phone_number}>
                     <td className="mono">
                       <strong>{number.phone_number}</strong>
                     </td>
@@ -235,7 +252,7 @@ export function PhoneNumbersTab() {
                         {number.status ?? 'unknown'}
                       </span>
                     </td>
-                    <td>{number.phone_number_type ?? '—'}</td>
+                    <td>{number.phone_number_type ?? EMPTY_VALUE}</td>
                     <td>
                       {number.boxly?.connected ? (
                         <span>
@@ -273,7 +290,9 @@ export function PhoneNumbersTab() {
                       <button
                         className="btn btn--danger btn--sm"
                         disabled={
-                          releasing === number.id || number.boxly?.connected
+                          number.id === null ||
+                          releasing === number.id ||
+                          number.boxly?.connected
                         }
                         title={
                           number.boxly?.connected
@@ -334,11 +353,13 @@ export function PhoneNumbersTab() {
                       </span>
                     </td>
                     <td>
-                      {(order.phone_numbers ?? []).map((item) => (
-                        <div className="mono" key={item.phone_number}>
-                          {item.phone_number}
-                        </div>
-                      )) || order.phone_numbers_count}
+                      {order.phone_numbers?.length
+                        ? order.phone_numbers.map((item) => (
+                            <div className="mono" key={item.phone_number}>
+                              {item.phone_number}
+                            </div>
+                          ))
+                        : (order.phone_numbers_count ?? EMPTY_VALUE)}
                     </td>
                     <td>
                       {order.requirements_met === true ? (
@@ -348,11 +369,13 @@ export function PhoneNumbersTab() {
                           Outstanding
                         </span>
                       ) : (
-                        '—'
+                        EMPTY_VALUE
                       )}
                     </td>
                     <td className="hint">
-                      {order.created_at ? order.created_at.slice(0, 10) : '—'}
+                      {order.created_at
+                        ? order.created_at.slice(0, 10)
+                        : EMPTY_VALUE}
                     </td>
                   </tr>
                 ))}
