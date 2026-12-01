@@ -18,17 +18,22 @@ Three tabs. The first two mirror Telnyx's own Compliance section:
 
 ## Serving it
 
-The app uses real routes (`/groups`, `/groups/<id>`, `/numbers/buy`), so a
-refresh keeps the customer where they were and the browser's back button works
-inside the app.
+Builds are served under `/sms/` (`DEPLOYED_BASE` in `vite.config.ts`): assets
+load from `/sms/assets/` and the router's basename is `/sms`. `npm run dev`
+stays at the root. The backend's `TELNYX_COMPLIANCE_APP_URL` has to carry the
+same path, e.g. `https://<host>/sms`, so the links it mints open under it.
 
-That needs the server to fall back to `index.html` for any path it does not
-recognise. `vite dev` and `vite preview` already do. Anything else has to be
-told, or a refresh on `/groups/<id>` returns a 404:
+The app uses real routes (`/sms/groups`, `/sms/groups/<id>`, `/sms/numbers/buy`),
+so a refresh keeps the customer where they were and the browser's back button
+works inside the app.
 
-- nginx: `try_files $uri $uri/ /index.html;`
-- Netlify: `/*  /index.html  200` in `_redirects`
-- S3 or CloudFront: point the error document at `index.html`
+That needs the server to fall back to `/sms/index.html` for any path under
+`/sms/` it does not recognise. `vite dev` and `vite preview` already do. Anything
+else has to be told, or a refresh on `/sms/groups/<id>` returns a 404:
+
+- nginx: `try_files $uri $uri/ /sms/index.html;` in the `/sms/` location
+- Netlify: `/sms/*  /sms/index.html  200` in `_redirects`
+- S3 or CloudFront: point the error document at `sms/index.html`
 
 ## Running it
 

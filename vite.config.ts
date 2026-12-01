@@ -2,6 +2,13 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
 /**
+ * The deployed app is served under /sms/ on its host, so built asset URLs and
+ * the router's basename carry that prefix. `vite dev` stays at the root, which
+ * keeps local links (TELNYX_COMPLIANCE_APP_URL=http://localhost:5174) working.
+ */
+const DEPLOYED_BASE = '/sms/';
+
+/**
  * Remote backends (QA, UAT) do not list localhost in their CORS origins. Under
  * `vite dev` only, an absolute VITE_API_BASE_URL is served through this origin:
  * the app sees just the pathname, and the dev server forwards it to the real
@@ -26,6 +33,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
       : null;
 
   return {
+    base: command === 'build' || isPreview ? DEPLOYED_BASE : '/',
     plugins: [react()],
     server: {
       port: 5174,
